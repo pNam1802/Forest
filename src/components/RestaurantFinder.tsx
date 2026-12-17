@@ -35,7 +35,9 @@ type Props = {
 type State =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ok"; results: RestaurantResult[]; filteredByFood: boolean };
+  | { kind: "ok"; results: RestaurantResult[]; total: number; filteredByFood: boolean };
+
+const NETWORK_ERROR = "Could not reach Food Nearby. Check your internet connection and try again.";
 
 export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = true, initialCategory }: Props) {
   const router = useRouter();
@@ -65,11 +67,18 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
       .then(async (res) => {
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(body?.error ?? "Could not load places.");
-        setState({ kind: "ok", results: body.results, filteredByFood: body.filteredByFood });
+        setState({
+          kind: "ok",
+          results: body.results,
+          total: body.total ?? body.results.length,
+          filteredByFood: body.filteredByFood,
+        });
       })
       .catch((err) => {
         if (ctrl.signal.aborted) return;
-        setState({ kind: "error", message: err instanceof Error ? err.message : "Could not load places." });
+        // fetch() rejects with a TypeError when the network is down.
+        const message = err instanceof TypeError ? NETWORK_ERROR : err instanceof Error ? err.message : "Could not load places.";
+        setState({ kind: "error", message });
       });
     return () => ctrl.abort();
   }, [location.lat, location.lng, radiusKm, sort, type, category, foodSlug, reload]);
@@ -171,7 +180,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
             <select id="radius" value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
               {config.search.radiusOptionsKm.map((r) => (
                 <option key={r} value={r}>
-                  Within {r < 1 ? `${r * 1000} m` : `${r} km`}
+                  Within {formatRadius(r)}
                 </option>
               ))}
             </select>
@@ -228,7 +237,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
             )}
             {radiusKm !== config.search.defaultRadiusKm && (
               <button type="button" className="chip" onClick={() => setRadiusKm(config.search.defaultRadiusKm)}>
-                Within {radiusKm < 1 ? `${radiusKm * 1000} m` : `${radiusKm} km`}{" "}
+                Within {formatRadius(radiusKm)}{" "}
                 <span className="chip-x" aria-label="Remove">×</span>
               </button>
             )}
@@ -276,7 +285,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
               <p>
                 <strong>
                   {foodSlug
-                    ? `No places found for ${foodName} within ${radiusKm} km.`
+                    ? `No places found for ${foodName} within ${formatRadius(radiusKm)}.`
                     : "No places match these filters here."}
                 </strong>
               </p>
@@ -284,7 +293,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
               <div className="row" style={{ justifyContent: "center" }}>
                 {nextRadius && (
                   <button type="button" className="btn btn-sm" onClick={() => setRadiusKm(nextRadius)}>
-                    Search within {nextRadius} km
+                    Search within {formatRadius(nextRadius)}
                   </button>
                 )}
                 {hasFilters && (
@@ -304,7 +313,9 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
           {state.kind === "ok" && results.length > 0 && (
             <>
               <div className="small muted">
-                {results.length} {results.length === 1 ? "place" : "places"} within {radiusKm} km
+                {state.total > results.length
+                  ? `Showing the top ${results.length} of ${state.total} places within ${formatRadius(radiusKm)}. Choose a smaller distance or a filter to narrow it down.`
+                  : `${results.length} ${results.length === 1 ? "place" : "places"} within ${formatRadius(radiusKm)}`}
               </div>
               {state.filteredByFood ? (
                 <>
@@ -351,6 +362,10 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
       </div>
     </div>
   );
+}
+
+function formatRadius(km: number) {
+  return km < 1 ? `${km * 1000} m` : `${km} km`;
 }
 
 function ResultCard({ r, selected, onSelect }: { r: RestaurantResult; selected: boolean; onSelect: (id: number) => void }) {

@@ -47,6 +47,8 @@ export function useLocation() {
 
   const setLocation = useCallback((loc: UserLocation) => {
     setLocationState(loc);
+    // A new place was chosen, so an earlier location warning no longer applies.
+    if (loc.source !== "gps") setStatus("idle");
     try {
       sessionStorage.setItem(KEY, JSON.stringify(loc));
     } catch {
