@@ -181,13 +181,13 @@ label { font-weight: 600; font-size: 0.9rem; display: block; margin-bottom: 0.3r
   .nav { gap: 0; }
   .nav a { padding: 0.4rem 0.45rem; font-size: 0.85rem; }
   .nav-account-text { display: none; }
-}
-@media (max-width: 360px) {
-  .logo-text { display: none; }
   /* Two filters per row so the list starts higher on the screen. */
   .controls-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   .controls-row .control { min-width: 0; }
   .controls-row select { padding: 0.5rem 0.55rem; font-size: 0.9rem; }
+}
+@media (max-width: 360px) {
+  .logo-text { display: none; }
 }
 
 /* Detail pages */
