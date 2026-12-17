@@ -8,7 +8,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { config } from "@/lib/config";
 import { distanceKm, formatDistance } from "@/lib/geo";
-import type { Category, RestaurantResult } from "@/lib/queries";
+import type { BudgetHidden, Category, RestaurantResult } from "@/lib/queries";
+import { budgetLabel } from "@/lib/budget";
 import { Map } from "./Map";
 import type { MapMarker } from "./MapView";
 import { movedEnough } from "@/lib/area";
@@ -43,7 +44,13 @@ type Props = {
 type State =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ok"; results: RestaurantResult[]; total: number; filteredByFood: boolean };
+  | {
+      kind: "ok";
+      results: RestaurantResult[];
+      total: number;
+      filteredByFood: boolean;
+      budgetHidden: BudgetHidden | null;
+    };
 
 const NETWORK_ERROR = "Could not reach Food Nearby. Check your internet connection and try again.";
 
@@ -55,6 +62,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
   const [radiusKm, setRadiusKm] = useState<number>(config.search.defaultRadiusKm);
   const [sort, setSort] = useState<"relevance" | "distance">("relevance");
   const [type, setType] = useState("");
+  const [budget, setBudget] = useState<number | null>(null);
   const [category, setCategory] = useState(foodSlug ? "" : initialCategory ?? "");
   const [state, setState] = useState<State>({ kind: "loading" });
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -73,6 +81,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
     if (foodSlug) p.set("food", foodSlug);
     else if (category) p.set("category", category);
     if (type) p.set("type", type);
+    if (budget) p.set("budget", String(budget));
     fetch(`/api/restaurants?${p}`, { signal: ctrl.signal })
       .then(async (res) => {
         const body = await res.json().catch(() => null);
@@ -82,6 +91,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
           results: body.results,
           total: body.total ?? body.results.length,
           filteredByFood: body.filteredByFood,
+          budgetHidden: body.budgetHidden ?? null,
         });
       })
       .catch((err) => {
@@ -91,7 +101,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
         setState({ kind: "error", message });
       });
     return () => ctrl.abort();
-  }, [location.lat, location.lng, radiusKm, sort, type, category, foodSlug, reload]);
+  }, [location.lat, location.lng, radiusKm, sort, type, category, budget, foodSlug, reload]);
 
   const results = state.kind === "ok" ? state.results : [];
   const verified = results.filter((r) => r.match?.status === "verified");
@@ -125,12 +135,14 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
   const clearAll = () => {
     setCategory("");
     setType("");
+    setBudget(null);
     setRadiusKm(config.search.defaultRadiusKm);
     setSort("relevance");
     if (foodSlug && !lockFood) router.replace("/restaurants");
   };
   const hasFilters =
-    !!category || !!type || radiusKm !== config.search.defaultRadiusKm || (!!foodSlug && !lockFood);
+    !!category || !!type || !!budget || radiusKm !== config.search.defaultRadiusKm || (!!foodSlug && !lockFood);
+  const budgetHidden = state.kind === "ok" ? state.budgetHidden : null;
 
   return (
     <div>
@@ -241,6 +253,22 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
             </select>
           </div>
           <div className="control">
+            <label htmlFor="budget">Dish budget</label>
+            <select
+              id="budget"
+              value={budget ?? ""}
+              onChange={(e) => setBudget(e.target.value ? Number(e.target.value) : null)}
+              aria-describedby="budget-hint"
+            >
+              <option value="">Any budget</option>
+              {config.budget.optionsVnd.map((v) => (
+                <option key={v} value={v}>
+                  {budgetLabel(v)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="control">
             <label htmlFor="sort">Sort by</label>
             <select id="sort" value={sort} onChange={(e) => setSort(e.target.value as "relevance" | "distance")}>
               <option value="relevance">Relevance</option>
@@ -249,6 +277,12 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
           </div>
         </div>
 
+        {budget && (
+          <p id="budget-hint" className="hint" style={{ margin: 0 }}>
+            Shows places with a known dish price up to {budgetLabel(budget).replace("Up to ", "")}. Places with no price
+            information are left out, not assumed to be cheap. Estimated prices are marked.
+          </p>
+        )}
         {hasFilters && (
           <div className="chips" aria-label="Active filters">
             {foodSlug && !lockFood && (
@@ -259,6 +293,11 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
             {activeCategory && (
               <button type="button" className="chip" onClick={() => setCategory("")}>
                 {activeCategory.name} <span className="chip-x" aria-label="Remove">×</span>
+              </button>
+            )}
+            {budget && (
+              <button type="button" className="chip" onClick={() => setBudget(null)}>
+                {budgetLabel(budget)} <span className="chip-x" aria-label="Remove">×</span>
               </button>
             )}
             {type && (
@@ -320,11 +359,17 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
                     : "No places match these filters here."}
                 </strong>
               </p>
+              {budgetHidden && <BudgetHiddenNote hidden={budgetHidden} />}
               <p className="small">Try a larger distance, another place, or different filters.</p>
               <div className="row" style={{ justifyContent: "center" }}>
                 {nextRadius && (
                   <button type="button" className="btn btn-sm" onClick={() => setRadiusKm(nextRadius)}>
                     Search within {formatRadius(nextRadius)}
+                  </button>
+                )}
+                {budget && (
+                  <button type="button" className="btn btn-sm" onClick={() => setBudget(null)}>
+                    Clear budget
                   </button>
                 )}
                 {hasFilters && (
@@ -348,6 +393,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
                   ? `Showing the top ${results.length} of ${state.total} places within ${formatRadius(radiusKm)}. Choose a smaller distance or a filter to narrow it down.`
                   : `${results.length} ${results.length === 1 ? "place" : "places"} within ${formatRadius(radiusKm)}`}
               </div>
+              {budgetHidden && <BudgetHiddenNote hidden={budgetHidden} />}
               {state.filteredByFood ? (
                 <>
                   {verified.length > 0 && <div className="section-label">Verified</div>}
@@ -400,6 +446,18 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
   );
 }
 
+function BudgetHiddenNote({ hidden }: { hidden: BudgetHidden }) {
+  if (!hidden.noPrice && !hidden.overBudget) return null;
+  const parts = [];
+  if (hidden.noPrice) parts.push(`${hidden.noPrice} with no price information`);
+  if (hidden.overBudget) parts.push(`${hidden.overBudget} above this budget`);
+  return (
+    <div className="notice notice-info small" role="status">
+      Not shown: {parts.join(" and ")}. We only list places whose dish price we know.
+    </div>
+  );
+}
+
 function formatRadius(km: number) {
   return km < 1 ? `${km * 1000} m` : `${km} km`;
 }
@@ -441,13 +499,23 @@ function ResultCard({ r, selected, onSelect }: { r: RestaurantResult; selected: 
             <span className="badge badge-warn">Not confirmed</span>
           )}
           {r.match.foods.length > 1 && <span>{r.match.foods.join(", ")}</span>}
-          {r.match.price && (
+          {r.match.price && !r.budgetPrice && (
             <span>
               {r.match.price.label}
               {r.match.price.estimated && " (estimated)"}
               {r.match.price.stale && " · may be outdated"}
             </span>
           )}
+        </div>
+      )}
+      {r.budgetPrice && (
+        <div className="result-meta">
+          <span className={`badge ${r.budgetPrice.reliability === "verified" ? "badge-ok" : "badge-warn"}`}>
+            {r.budgetPrice.label}
+          </span>
+          <span>
+            {r.budgetPrice.foodName} · {r.budgetPrice.note}
+          </span>
         </div>
       )}
       {r.reasons.length > 0 && <div className="result-meta">{r.reasons.join(" · ")}</div>}

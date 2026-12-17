@@ -31,6 +31,10 @@ export const config = {
     freshnessDays: 90, // BR-023
     currency: "VND", // BR-019
   },
+  budget: {
+    // Maximum dish price choices, in the app currency (US-010, US-011).
+    optionsVnd: [30_000, 50_000, 100_000, 200_000],
+  },
   random: {
     recentHistorySize: 8, // BR-033
   },
