@@ -1,5 +1,13 @@
 // Plain GET form so search works without JavaScript.
-export function FoodSearchForm({ defaultValue = "", category }: { defaultValue?: string; category?: string }) {
+export function FoodSearchForm({
+  defaultValue = "",
+  category,
+  budget,
+}: {
+  defaultValue?: string;
+  category?: string;
+  budget?: number;
+}) {
   return (
     <form action="/foods" method="get" role="search" className="search-bar">
       <label htmlFor="food-q" className="sr-only">
@@ -15,6 +23,7 @@ export function FoodSearchForm({ defaultValue = "", category }: { defaultValue?:
         maxLength={80}
       />
       {category ? <input type="hidden" name="category" value={category} /> : null}
+      {budget ? <input type="hidden" name="budget" value={budget} /> : null}
       <button type="submit" className="btn btn-primary">
         Search
       </button>

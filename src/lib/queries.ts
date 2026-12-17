@@ -8,6 +8,7 @@ import { normalizeSearch } from "./text";
 import { effectiveStatus, isPubliclyVisible, publicLabel, type LinkStatus } from "./verification";
 import { activeFactors, distanceScore, recommendationScore, type FactorScores } from "./score";
 import { formatPrice, isPriceStale } from "./price";
+import { budgetFit, budgetScore, summarizeBudget, type BudgetPrice, type PriceInput } from "./budget";
 
 export type Category = { id: number; slug: string; name: string; emoji: string; foodCount: number };
 export type Food = {
@@ -99,6 +100,8 @@ export type RestaurantResult = {
   openingHours: string | null;
   distanceKm: number;
   match: Match | null;
+  /** With a budget: the best dish price within it at this place. */
+  budgetPrice: (BudgetPrice & { foodName: string }) | null;
   score: number;
   reasons: string[];
 };
@@ -110,7 +113,12 @@ export type RestaurantSearch = {
   categorySlug?: string;
   type?: string;
   sort?: "relevance" | "distance";
+  /** Maximum dish price in the app currency (US-011). */
+  budget?: number;
 };
+
+/** Places left out by the budget filter, so the UI can say so (US-011). */
+export type BudgetHidden = { noPrice: number; overBudget: number };
 
 type RestaurantRow = {
   id: number;
@@ -134,6 +142,17 @@ type LinkRow = {
   price_updated_at: string | null;
 };
 
+function toPriceInput(l: LinkRow): PriceInput & { foodName: string } {
+  return {
+    amount: l.price_amount,
+    currency: l.price_currency,
+    verification: l.price_verification,
+    updatedAt: l.price_updated_at,
+    linkVerified: l.status === "verified",
+    foodName: l.food_name,
+  };
+}
+
 const STATUS_RANK: Record<LinkStatus, number> = { verified: 0, expired: 1, unverified: 2, rejected: 3 };
 const CONTEXT_SCORE: Record<LinkStatus, number> = { verified: 100, expired: 40, unverified: 40, rejected: 0 };
 
@@ -147,7 +166,12 @@ export const PLACE_TYPES: Record<string, string> = {
   pub: "Pub",
 };
 
-export function findRestaurants(s: RestaurantSearch): { results: RestaurantResult[]; filteredByFood: boolean } {
+export function findRestaurants(s: RestaurantSearch): {
+  results: RestaurantResult[];
+  total: number;
+  filteredByFood: boolean;
+  budgetHidden: BudgetHidden | null;
+} {
   const db = getDb();
   const radiusKm = Math.min(Math.max(s.radiusKm, 0.1), config.search.maxRadiusKm);
   const box = boundingBox(s.center, radiusKm);
@@ -166,20 +190,26 @@ export function findRestaurants(s: RestaurantSearch): { results: RestaurantResul
     )
     .all(...params) as RestaurantRow[];
 
-  // Restaurant-food links for the selected food or category.
+  // Restaurant-food links for the selected food or category. With only a
+  // budget, every food's links in the area are needed to find dish prices.
+  const byFood = !!(s.foodSlug || s.categorySlug);
   let linksByRestaurant: Map<number, LinkRow[]> | null = null;
-  if (s.foodSlug || s.categorySlug) {
-    const where = s.foodSlug ? "f.slug = ?" : "c.slug = ?";
+  if (byFood || s.budget) {
+    const where = s.foodSlug ? "AND f.slug = ?" : s.categorySlug ? "AND c.slug = ?" : "";
+    const linkParams: (string | number)[] = [box.minLat, box.maxLat, box.minLng, box.maxLng];
+    if (byFood) linkParams.push((s.foodSlug ?? s.categorySlug) as string);
     const links = db
       .prepare(
         `SELECT rf.restaurant_id, f.name AS food_name, rf.status, rf.last_checked_at,
                 rf.price_amount, rf.price_currency, rf.price_verification, rf.price_updated_at
          FROM restaurant_foods rf
+         JOIN restaurants r ON r.id = rf.restaurant_id
          JOIN foods f ON f.id = rf.food_id AND f.active = 1
          JOIN categories c ON c.id = f.category_id
-         WHERE ${where} AND rf.status != 'rejected'`,
+         WHERE rf.status != 'rejected'
+           AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ? ${where}`,
       )
-      .all((s.foodSlug ?? s.categorySlug) as string) as LinkRow[];
+      .all(...linkParams) as LinkRow[];
     linksByRestaurant = new Map();
     for (const l of links) {
       const list = linksByRestaurant.get(l.restaurant_id) ?? [];
@@ -187,6 +217,7 @@ export function findRestaurants(s: RestaurantSearch): { results: RestaurantResul
       linksByRestaurant.set(l.restaurant_id, list);
     }
   }
+  const budgetHidden: BudgetHidden | null = s.budget ? { noPrice: 0, overBudget: 0 } : null;
 
   const draft: (Omit<RestaurantResult, "score"> & { factors: FactorScores })[] = [];
   for (const r of rows) {
@@ -195,9 +226,22 @@ export function findRestaurants(s: RestaurantSearch): { results: RestaurantResul
     let match: Match | null = null;
     const factors: FactorScores = { distance: distanceScore(d, radiusKm) };
     const reasons: string[] = [];
-    if (linksByRestaurant) {
-      const links = (linksByRestaurant.get(r.id) ?? []).filter((l) => isPubliclyVisible(l.status));
-      if (links.length === 0) continue; // only restaurants linked to the food/category
+    const links = (linksByRestaurant?.get(r.id) ?? []).filter((l) => isPubliclyVisible(l.status));
+    if (byFood && links.length === 0) continue; // only restaurants linked to the food/category
+    let budgetPrice: RestaurantResult["budgetPrice"] = null;
+    if (s.budget) {
+      // US-011: only places with a known dish price within the budget.
+      const summary = summarizeBudget(links.map(toPriceInput), s.budget);
+      if (!summary.best) {
+        budgetHidden![summary.fit === "over" ? "overBudget" : "noPrice"]++;
+        continue;
+      }
+      const { item, ...price } = summary.best;
+      budgetPrice = { ...price, foodName: item.foodName };
+      factors.budget = budgetScore(price.reliability);
+      reasons.push(price.reliability === "verified" ? "Within your budget" : "May be within your budget");
+    }
+    if (byFood) {
       links.sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
       const best = links[0];
       const priced = links.find((l) => l.price_amount && l.status === best.status);
@@ -229,6 +273,7 @@ export function findRestaurants(s: RestaurantSearch): { results: RestaurantResul
       openingHours: r.opening_hours,
       distanceKm: d,
       match,
+      budgetPrice,
       reasons,
       factors,
     });
@@ -249,7 +294,12 @@ export function findRestaurants(s: RestaurantSearch): { results: RestaurantResul
     return b.score - a.score || a.distanceKm - b.distanceKm;
   });
 
-  return { results: results.slice(0, config.search.resultLimit), filteredByFood: !!linksByRestaurant };
+  return {
+    results: results.slice(0, config.search.resultLimit),
+    total: results.length,
+    filteredByFood: byFood,
+    budgetHidden,
+  };
 }
 
 export type RestaurantDetail = RestaurantRow & {
@@ -307,4 +357,58 @@ export function getRestaurant(id: number): RestaurantDetail | null {
     .filter((f) => isPubliclyVisible(f.status))
     .sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.name.localeCompare(b.name, "vi"));
   return { ...r, foods };
+}
+
+// ---------------------------------------------------------------------------
+// Budget for foods (US-010, BR-021)
+
+export type FoodBudget = BudgetPrice & { placeCount: number };
+
+/**
+ * For each food, the best dish price within `budget` at eligible places in
+ * the area: link not rejected, restaurant active and within the radius.
+ * Foods whose known prices are all above the budget are listed in `overBudget`;
+ * foods with no known price in the area appear in neither.
+ */
+export function foodBudgetsInArea(
+  budget: number,
+  center: LatLng,
+  radiusKm: number,
+): { within: Map<number, FoodBudget>; overBudget: Set<number> } {
+  const box = boundingBox(center, radiusKm);
+  const rows = getDb()
+    .prepare(
+      `SELECT rf.food_id, rf.restaurant_id, r.lat, r.lng, f.name AS food_name, rf.status, rf.last_checked_at,
+              rf.price_amount, rf.price_currency, rf.price_verification, rf.price_updated_at
+       FROM restaurant_foods rf
+       JOIN restaurants r ON r.id = rf.restaurant_id AND r.status = 'active' AND r.lat IS NOT NULL AND r.lng IS NOT NULL
+       JOIN foods f ON f.id = rf.food_id AND f.active = 1
+       WHERE rf.status != 'rejected' AND rf.price_amount IS NOT NULL
+         AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ?`,
+    )
+    .all(box.minLat, box.maxLat, box.minLng, box.maxLng) as (LinkRow & { food_id: number; lat: number; lng: number })[];
+
+  const byFood = new Map<number, (PriceInput & { foodName: string; restaurantId: number })[]>();
+  for (const row of rows) {
+    if (distanceKm(center, row) > radiusKm) continue;
+    const status = effectiveStatus(row.status, row.last_checked_at);
+    if (!isPubliclyVisible(status)) continue;
+    const list = byFood.get(row.food_id) ?? [];
+    list.push({ ...toPriceInput({ ...row, status }), restaurantId: row.restaurant_id });
+    byFood.set(row.food_id, list);
+  }
+
+  const within = new Map<number, FoodBudget>();
+  const overBudget = new Set<number>();
+  for (const [foodId, prices] of byFood) {
+    const summary = summarizeBudget(prices, budget);
+    if (summary.best) {
+      const { item: _item, ...best } = summary.best;
+      const placeCount = new Set(prices.filter((p) => budgetFit(p, budget) === "within").map((p) => p.restaurantId)).size;
+      within.set(foodId, { ...best, placeCount });
+    } else if (summary.fit === "over") {
+      overBudget.add(foodId);
+    }
+  }
+  return { within, overBudget };
 }

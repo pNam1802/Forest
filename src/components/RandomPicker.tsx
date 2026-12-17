@@ -45,7 +45,14 @@ export function RandomPicker({ categories }: { categories: Category[] }) {
       sessionStorage.setItem(KEY, JSON.stringify(pushRecent(readRecent(), body.food.id, config.random.recentHistorySize)));
       setState((s) => ({ kind: "ok", food: body.food, n: s.kind === "ok" ? s.n + 1 : 1 }));
     } catch (err) {
-      setState({ kind: "error", message: err instanceof Error ? err.message : "Could not pick a dish." });
+      // fetch() rejects with a TypeError when the network is down.
+      const message =
+        err instanceof TypeError
+          ? "Could not reach Food Nearby. Check your internet connection and try again."
+          : err instanceof Error
+            ? err.message
+            : "Could not pick a dish.";
+      setState({ kind: "error", message });
     }
   }
 

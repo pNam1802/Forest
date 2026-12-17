@@ -8,10 +8,19 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { config } from "@/lib/config";
 import { distanceKm, formatDistance } from "@/lib/geo";
-import type { Category, RestaurantResult } from "@/lib/queries";
+import type { BudgetHidden, Category, RestaurantResult } from "@/lib/queries";
+import { budgetLabel } from "@/lib/budget";
 import { Map } from "./Map";
 import type { MapMarker } from "./MapView";
-import { geoStatusMessage, PRESET_PLACES, useLocation } from "./useLocation";
+import { movedEnough } from "@/lib/area";
+import { geoStatusMessage, mapLocation, PRESET_PLACES, useLocation, type LocationSource } from "./useLocation";
+
+const SOURCE_LABEL: Record<LocationSource, string> = {
+  gps: "Your location",
+  manual: "Chosen place",
+  map: "Chosen on the map",
+  default: "Default area",
+};
 
 const PLACE_TYPES: Record<string, string> = {
   restaurant: "Restaurant",
@@ -35,14 +44,25 @@ type Props = {
 type State =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ok"; results: RestaurantResult[]; filteredByFood: boolean };
+  | {
+      kind: "ok";
+      results: RestaurantResult[];
+      total: number;
+      filteredByFood: boolean;
+      budgetHidden: BudgetHidden | null;
+    };
+
+const NETWORK_ERROR = "Could not reach Food Nearby. Check your internet connection and try again.";
 
 export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = true, initialCategory }: Props) {
   const router = useRouter();
-  const { location, status, setLocation, requestGps, reset } = useLocation();
+  const { location, lastGps, status, setLocation, requestGps, returnToMyLocation, reset } = useLocation();
+  // Where the user has moved the map to, if it is not where we searched.
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState<number>(config.search.defaultRadiusKm);
   const [sort, setSort] = useState<"relevance" | "distance">("relevance");
   const [type, setType] = useState("");
+  const [budget, setBudget] = useState<number | null>(null);
   const [category, setCategory] = useState(foodSlug ? "" : initialCategory ?? "");
   const [state, setState] = useState<State>({ kind: "loading" });
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -61,18 +81,27 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
     if (foodSlug) p.set("food", foodSlug);
     else if (category) p.set("category", category);
     if (type) p.set("type", type);
+    if (budget) p.set("budget", String(budget));
     fetch(`/api/restaurants?${p}`, { signal: ctrl.signal })
       .then(async (res) => {
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(body?.error ?? "Could not load places.");
-        setState({ kind: "ok", results: body.results, filteredByFood: body.filteredByFood });
+        setState({
+          kind: "ok",
+          results: body.results,
+          total: body.total ?? body.results.length,
+          filteredByFood: body.filteredByFood,
+          budgetHidden: body.budgetHidden ?? null,
+        });
       })
       .catch((err) => {
         if (ctrl.signal.aborted) return;
-        setState({ kind: "error", message: err instanceof Error ? err.message : "Could not load places." });
+        // fetch() rejects with a TypeError when the network is down.
+        const message = err instanceof TypeError ? NETWORK_ERROR : err instanceof Error ? err.message : "Could not load places.";
+        setState({ kind: "error", message });
       });
     return () => ctrl.abort();
-  }, [location.lat, location.lng, radiusKm, sort, type, category, foodSlug, reload]);
+  }, [location.lat, location.lng, radiusKm, sort, type, category, budget, foodSlug, reload]);
 
   const results = state.kind === "ok" ? state.results : [];
   const verified = results.filter((r) => r.match?.status === "verified");
@@ -94,6 +123,11 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
   );
 
   const outsideCoverage = distanceKm(location, config.launchArea.center) > config.launchArea.coverageRadiusKm;
+  const showSearchArea = !!mapCenter && movedEnough(location, mapCenter, radiusKm);
+  const searchArea = (p: { lat: number; lng: number }) => {
+    setMapCenter(null);
+    setLocation(mapLocation(p));
+  };
   const geoMsg = geoStatusMessage(status);
   const nextRadius = config.search.radiusOptionsKm.find((r) => r > radiusKm);
   const activeCategory = categories.find((c) => c.slug === category);
@@ -101,25 +135,43 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
   const clearAll = () => {
     setCategory("");
     setType("");
+    setBudget(null);
     setRadiusKm(config.search.defaultRadiusKm);
     setSort("relevance");
     if (foodSlug && !lockFood) router.replace("/restaurants");
   };
   const hasFilters =
-    !!category || !!type || radiusKm !== config.search.defaultRadiusKm || (!!foodSlug && !lockFood);
+    !!category || !!type || !!budget || radiusKm !== config.search.defaultRadiusKm || (!!foodSlug && !lockFood);
+  const budgetHidden = state.kind === "ok" ? state.budgetHidden : null;
 
   return (
     <div>
       <div className="finder-controls card">
         <div className="location-box">
-          <div>
-            <div className="small muted">Searching around</div>
-            <strong>📍 {location.label}</strong>
+          <div aria-live="polite">
+            <div className="small muted">Searching within {formatRadius(radiusKm)} of</div>
+            <div className="row" style={{ gap: "0.4rem" }}>
+              <strong>
+                <span aria-hidden>{location.source === "map" ? "🗺️" : "📍"}</span> {location.label}
+              </strong>
+              <span className="badge badge-neutral">{SOURCE_LABEL[location.source]}</span>
+            </div>
           </div>
           <div className="row">
-            <button type="button" className="btn btn-sm" onClick={requestGps} disabled={status === "requesting"}>
-              {status === "requesting" ? "Locating…" : "Use my location"}
-            </button>
+            {location.source === "gps" ? (
+              <button type="button" className="btn btn-sm" onClick={requestGps} disabled={status === "requesting"}>
+                {status === "requesting" ? "Locating…" : "Update my location"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={returnToMyLocation}
+                disabled={status === "requesting"}
+              >
+                {status === "requesting" ? "Locating…" : lastGps ? "Back to my location" : "Use my location"}
+              </button>
+            )}
             <label htmlFor="preset" className="sr-only">
               Choose a place
             </label>
@@ -147,8 +199,8 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
           </div>
         </div>
         <p className="hint" style={{ margin: 0 }}>
-          We only use your location to find nearby places, and only after you press “Use my location”. You can also
-          click anywhere on the map to search there.
+          We only use your location to find nearby places, and only after you press “Use my location”. To search
+          somewhere else, choose a place, click the map, or move the map and press “Search this area”.
         </p>
         {geoMsg && (
           <div className="notice notice-warn" role="status">
@@ -171,7 +223,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
             <select id="radius" value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
               {config.search.radiusOptionsKm.map((r) => (
                 <option key={r} value={r}>
-                  Within {r < 1 ? `${r * 1000} m` : `${r} km`}
+                  Within {formatRadius(r)}
                 </option>
               ))}
             </select>
@@ -201,6 +253,22 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
             </select>
           </div>
           <div className="control">
+            <label htmlFor="budget">Dish budget</label>
+            <select
+              id="budget"
+              value={budget ?? ""}
+              onChange={(e) => setBudget(e.target.value ? Number(e.target.value) : null)}
+              aria-describedby="budget-hint"
+            >
+              <option value="">Any budget</option>
+              {config.budget.optionsVnd.map((v) => (
+                <option key={v} value={v}>
+                  {budgetLabel(v)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="control">
             <label htmlFor="sort">Sort by</label>
             <select id="sort" value={sort} onChange={(e) => setSort(e.target.value as "relevance" | "distance")}>
               <option value="relevance">Relevance</option>
@@ -209,6 +277,12 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
           </div>
         </div>
 
+        {budget && (
+          <p id="budget-hint" className="hint" style={{ margin: 0 }}>
+            Shows places with a known dish price up to {budgetLabel(budget).replace("Up to ", "")}. Places with no price
+            information are left out, not assumed to be cheap. Estimated prices are marked.
+          </p>
+        )}
         {hasFilters && (
           <div className="chips" aria-label="Active filters">
             {foodSlug && !lockFood && (
@@ -221,6 +295,11 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
                 {activeCategory.name} <span className="chip-x" aria-label="Remove">×</span>
               </button>
             )}
+            {budget && (
+              <button type="button" className="chip" onClick={() => setBudget(null)}>
+                {budgetLabel(budget)} <span className="chip-x" aria-label="Remove">×</span>
+              </button>
+            )}
             {type && (
               <button type="button" className="chip" onClick={() => setType("")}>
                 {PLACE_TYPES[type]} <span className="chip-x" aria-label="Remove">×</span>
@@ -228,7 +307,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
             )}
             {radiusKm !== config.search.defaultRadiusKm && (
               <button type="button" className="chip" onClick={() => setRadiusKm(config.search.defaultRadiusKm)}>
-                Within {radiusKm < 1 ? `${radiusKm * 1000} m` : `${radiusKm} km`}{" "}
+                Within {formatRadius(radiusKm)}{" "}
                 <span className="chip-x" aria-label="Remove">×</span>
               </button>
             )}
@@ -276,15 +355,21 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
               <p>
                 <strong>
                   {foodSlug
-                    ? `No places found for ${foodName} within ${radiusKm} km.`
+                    ? `No places found for ${foodName} within ${formatRadius(radiusKm)}.`
                     : "No places match these filters here."}
                 </strong>
               </p>
+              {budgetHidden && <BudgetHiddenNote hidden={budgetHidden} />}
               <p className="small">Try a larger distance, another place, or different filters.</p>
               <div className="row" style={{ justifyContent: "center" }}>
                 {nextRadius && (
                   <button type="button" className="btn btn-sm" onClick={() => setRadiusKm(nextRadius)}>
-                    Search within {nextRadius} km
+                    Search within {formatRadius(nextRadius)}
+                  </button>
+                )}
+                {budget && (
+                  <button type="button" className="btn btn-sm" onClick={() => setBudget(null)}>
+                    Clear budget
                   </button>
                 )}
                 {hasFilters && (
@@ -304,8 +389,11 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
           {state.kind === "ok" && results.length > 0 && (
             <>
               <div className="small muted">
-                {results.length} {results.length === 1 ? "place" : "places"} within {radiusKm} km
+                {state.total > results.length
+                  ? `Showing the top ${results.length} of ${state.total} places within ${formatRadius(radiusKm)}. Choose a smaller distance or a filter to narrow it down.`
+                  : `${results.length} ${results.length === 1 ? "place" : "places"} within ${formatRadius(radiusKm)}`}
               </div>
+              {budgetHidden && <BudgetHiddenNote hidden={budgetHidden} />}
               {state.filteredByFood ? (
                 <>
                   {verified.length > 0 && <div className="section-label">Verified</div>}
@@ -341,16 +429,37 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
               setSelectedId(id);
               document.getElementById(`result-${id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
             }}
-            onMapClick={(p) =>
-              setLocation({ lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), label: "Selected point on map", source: "manual" })
-            }
+            onMapClick={searchArea}
+            onUserMove={setMapCenter}
             radiusKm={radiusKm}
-            ariaLabel="Map of places"
-          />
+            ariaLabel="Map of places. Drag or use the arrow keys to move it, then search this area."
+          >
+            {showSearchArea && (
+              <button type="button" className="btn btn-primary btn-sm map-search-area" onClick={() => searchArea(mapCenter!)}>
+                🔍 Search this area
+              </button>
+            )}
+          </Map>
         </div>
       </div>
     </div>
   );
+}
+
+function BudgetHiddenNote({ hidden }: { hidden: BudgetHidden }) {
+  if (!hidden.noPrice && !hidden.overBudget) return null;
+  const parts = [];
+  if (hidden.noPrice) parts.push(`${hidden.noPrice} with no price information`);
+  if (hidden.overBudget) parts.push(`${hidden.overBudget} above this budget`);
+  return (
+    <div className="notice notice-info small" role="status">
+      Not shown: {parts.join(" and ")}. We only list places whose dish price we know.
+    </div>
+  );
+}
+
+function formatRadius(km: number) {
+  return km < 1 ? `${km * 1000} m` : `${km} km`;
 }
 
 function ResultCard({ r, selected, onSelect }: { r: RestaurantResult; selected: boolean; onSelect: (id: number) => void }) {
@@ -390,13 +499,23 @@ function ResultCard({ r, selected, onSelect }: { r: RestaurantResult; selected: 
             <span className="badge badge-warn">Not confirmed</span>
           )}
           {r.match.foods.length > 1 && <span>{r.match.foods.join(", ")}</span>}
-          {r.match.price && (
+          {r.match.price && !r.budgetPrice && (
             <span>
               {r.match.price.label}
               {r.match.price.estimated && " (estimated)"}
               {r.match.price.stale && " · may be outdated"}
             </span>
           )}
+        </div>
+      )}
+      {r.budgetPrice && (
+        <div className="result-meta">
+          <span className={`badge ${r.budgetPrice.reliability === "verified" ? "badge-ok" : "badge-warn"}`}>
+            {r.budgetPrice.label}
+          </span>
+          <span>
+            {r.budgetPrice.foodName} · {r.budgetPrice.note}
+          </span>
         </div>
       )}
       {r.reasons.length > 0 && <div className="result-meta">{r.reasons.join(" · ")}</div>}

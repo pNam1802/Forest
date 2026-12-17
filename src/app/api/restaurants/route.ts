@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { findRestaurants } from "@/lib/queries";
 import { config } from "@/lib/config";
 import { isValidLatLng } from "@/lib/geo";
+import { isBudgetOption } from "@/lib/budget";
 
 export const dynamic = "force-dynamic";
 
@@ -22,11 +23,16 @@ export function GET(req: NextRequest) {
   if ((food && !SLUG.test(food)) || (category && !SLUG.test(category))) {
     return NextResponse.json({ error: "Invalid filter." }, { status: 400 });
   }
+  const budgetParam = sp.get("budget");
+  const budget = budgetParam ? Number(budgetParam) : undefined;
+  if (budget !== undefined && !isBudgetOption(budget)) {
+    return NextResponse.json({ error: "Invalid budget." }, { status: 400 });
+  }
   const sort = sp.get("sort") === "distance" ? "distance" : "relevance";
   const type = sp.get("type") ?? undefined;
 
   try {
-    const data = findRestaurants({ center, radiusKm: radius, foodSlug: food, categorySlug: category, type, sort });
+    const data = findRestaurants({ center, radiusKm: radius, foodSlug: food, categorySlug: category, type, sort, budget });
     return NextResponse.json(data);
   } catch (err) {
     console.error("[api/restaurants]", err);
