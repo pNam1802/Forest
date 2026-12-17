@@ -147,7 +147,11 @@ export const PLACE_TYPES: Record<string, string> = {
   pub: "Pub",
 };
 
-export function findRestaurants(s: RestaurantSearch): { results: RestaurantResult[]; filteredByFood: boolean } {
+export function findRestaurants(s: RestaurantSearch): {
+  results: RestaurantResult[];
+  total: number;
+  filteredByFood: boolean;
+} {
   const db = getDb();
   const radiusKm = Math.min(Math.max(s.radiusKm, 0.1), config.search.maxRadiusKm);
   const box = boundingBox(s.center, radiusKm);
@@ -249,7 +253,11 @@ export function findRestaurants(s: RestaurantSearch): { results: RestaurantResul
     return b.score - a.score || a.distanceKm - b.distanceKm;
   });
 
-  return { results: results.slice(0, config.search.resultLimit), filteredByFood: !!linksByRestaurant };
+  return {
+    results: results.slice(0, config.search.resultLimit),
+    total: results.length,
+    filteredByFood: !!linksByRestaurant,
+  };
 }
 
 export type RestaurantDetail = RestaurantRow & {
