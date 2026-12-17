@@ -83,6 +83,23 @@ CREATE TABLE IF NOT EXISTS restaurant_foods (
 );
 CREATE INDEX IF NOT EXISTS idx_rf_food ON restaurant_foods(food_id, status);
 CREATE INDEX IF NOT EXISTS idx_rf_restaurant ON restaurant_foods(restaurant_id);
+
+-- Public user accounts (US-021, US-022). Separate from admin access (BR-058).
+-- TODO: move into the shared migration runner once it lands (issue #3).
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
 `;
 
 const globalForDb = globalThis as unknown as { __foodNearbyDb?: DatabaseSync };

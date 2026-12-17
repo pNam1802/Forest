@@ -3,6 +3,7 @@ import Link from "next/link";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 import { config } from "@/lib/config";
+import { getCurrentUser } from "@/lib/user-session";
 
 export const metadata: Metadata = {
   title: { default: "Food Nearby", template: "%s · Food Nearby" },
@@ -11,19 +12,34 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#c2410c" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const user = await getCurrentUser();
   return (
     <html lang="en">
       <body>
         <header className="site-header">
           <div className="container">
             <Link href="/" className="logo" aria-label="Food Nearby home">
-              🍜 Food<span>Nearby</span>
+              <span aria-hidden>🍜</span>
+              <span className="logo-text">
+                Food <span className="logo-accent">Nearby</span>
+              </span>
             </Link>
             <nav className="nav" aria-label="Main">
               <Link href="/foods">Foods</Link>
               <Link href="/restaurants">Nearby</Link>
               <Link href="/random">Pick for me</Link>
+              {user ? (
+                <Link href="/account" className="nav-account" title={user.email} aria-label="Your account">
+                  <span aria-hidden className="nav-account-icon">👤</span>
+                  <span className="nav-account-text">Account</span>
+                </Link>
+              ) : (
+                <Link href="/account/sign-in" className="nav-account" aria-label="Sign in">
+                  <span aria-hidden className="nav-account-icon">👤</span>
+                  <span className="nav-account-text">Sign in</span>
+                </Link>
+              )}
             </nav>
           </div>
         </header>

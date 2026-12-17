@@ -9,6 +9,8 @@ const RETRY = new Set(["ERR_MODULE_NOT_FOUND", "ERR_UNSUPPORTED_DIR_IMPORT"]);
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    // "server-only" throws outside the React server build; tests run on the server anyway.
+    if (specifier === "server-only") return { url: "data:text/javascript,export {};", shortCircuit: true };
     const spec = specifier.startsWith("@/") ? SRC + specifier.slice(2) : specifier;
     if (!spec.startsWith(".") && !spec.startsWith("file:")) return nextResolve(spec, context);
     try {

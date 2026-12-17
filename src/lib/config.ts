@@ -49,6 +49,9 @@ export const config = {
   admin: {
     sessionHours: 12,
   },
+  users: {
+    sessionDays: 30,
+  },
 } as const;
 
 export type RecommendationFactor = keyof typeof config.recommendationWeights;
