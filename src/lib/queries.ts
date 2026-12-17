@@ -16,6 +16,11 @@ export type Food = {
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  imageAlt: string | null;
+  imageAuthor: string | null;
+  imageLicense: string | null;
+  imageLicenseUrl: string | null;
+  imageSourceUrl: string | null;
   categoryId: number;
   categorySlug: string;
   categoryName: string;
@@ -23,7 +28,9 @@ export type Food = {
 };
 
 const FOOD_SELECT = `
-  SELECT f.id, f.name, f.slug, f.description, f.image_url AS imageUrl, f.category_id AS categoryId,
+  SELECT f.id, f.name, f.slug, f.description, f.image_url AS imageUrl, f.image_alt AS imageAlt,
+         f.image_author AS imageAuthor, f.image_license AS imageLicense,
+         f.image_license_url AS imageLicenseUrl, f.image_source_url AS imageSourceUrl, f.category_id AS categoryId,
          c.slug AS categorySlug, c.name AS categoryName, c.emoji AS categoryEmoji
   FROM foods f JOIN categories c ON c.id = f.category_id`;
 

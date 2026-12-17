@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CATEGORIES, FOODS } from "@/data/catalog";
+import { FOOD_IMAGES } from "@/data/food-images";
 import { normalizeSearch, slugify } from "./text";
 import { inferFoodNames, parseOsmElement, type OsmElement } from "./osm";
 
@@ -31,6 +32,11 @@ CREATE TABLE IF NOT EXISTS foods (
   description TEXT,
   category_id INTEGER NOT NULL REFERENCES categories(id),
   image_url TEXT,
+  image_alt TEXT,
+  image_author TEXT,
+  image_license TEXT,
+  image_license_url TEXT,
+  image_source_url TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   source TEXT NOT NULL DEFAULT 'seed',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -94,7 +100,9 @@ export function getDb(): DatabaseSync {
   returnPlainObjects(db);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
+  addMissingColumns(db);
   seedIfEmpty(db);
+  syncSeedImages(db);
   globalForDb.__foodNearbyDb = db;
   return db;
 }
@@ -116,6 +124,49 @@ function returnPlainObjects(db: DatabaseSync) {
     }) as typeof stmt.get;
     return stmt;
   }) as typeof db.prepare;
+}
+
+/**
+ * Columns added after the first release. CREATE TABLE IF NOT EXISTS does not
+ * change an existing table, so add them here for databases created earlier.
+ * TODO: move into the shared migration runner once it lands (issue #3).
+ */
+const ADDED_COLUMNS: { table: string; column: string; type: string }[] = [
+  { table: "foods", column: "image_alt", type: "TEXT" },
+  { table: "foods", column: "image_author", type: "TEXT" },
+  { table: "foods", column: "image_license", type: "TEXT" },
+  { table: "foods", column: "image_license_url", type: "TEXT" },
+  { table: "foods", column: "image_source_url", type: "TEXT" },
+];
+
+function addMissingColumns(db: DatabaseSync) {
+  const existing = new Map<string, Set<string>>();
+  for (const { table, column, type } of ADDED_COLUMNS) {
+    if (!existing.has(table)) {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+      existing.set(table, new Set(cols.map((c) => c.name)));
+    }
+    if (!existing.get(table)!.has(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
+
+/**
+ * Apply the bundled photo and its credit to seed foods, on new and existing
+ * databases. Only rows whose image is unset or is one of our bundled files
+ * (/foods/...) are touched, so an image set some other way is kept.
+ */
+function syncSeedImages(db: DatabaseSync) {
+  const update = db.prepare(
+    `UPDATE foods SET image_url = ?, image_alt = ?, image_author = ?, image_license = ?,
+            image_license_url = ?, image_source_url = ?
+     WHERE slug = ? AND (image_url IS NULL OR image_url LIKE '/foods/%')
+       AND (image_url IS NOT ? OR image_alt IS NOT ? OR image_author IS NOT ? OR image_license IS NOT ?
+            OR image_license_url IS NOT ? OR image_source_url IS NOT ?)`,
+  );
+  for (const img of FOOD_IMAGES) {
+    const v = [img.file, img.alt, img.author, img.license, img.licenseUrl ?? null, img.sourceUrl];
+    update.run(...v, img.slug, ...v);
+  }
 }
 
 function seedIfEmpty(db: DatabaseSync) {
