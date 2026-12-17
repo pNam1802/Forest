@@ -190,6 +190,11 @@ label { font-weight: 600; font-size: 0.9rem; display: block; margin-bottom: 0.3r
   .logo-text { display: none; }
 }
 
+.save-wrap { display: inline-flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.save-btn.saved { background: var(--brand-soft); border-color: #f5b48a; color: var(--brand-dark); }
+.fav-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.fav-item { display: flex; align-items: center; gap: 0.75rem; justify-content: space-between; padding: 0.7rem 0.9rem; }
+
 /* Detail pages */
 .detail-head { display: flex; gap: 1.25rem; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; font-size: 0.95rem; }

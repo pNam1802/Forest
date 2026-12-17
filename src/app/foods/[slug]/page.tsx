@@ -4,6 +4,9 @@ import type { Metadata } from "next";
 import { getFoodBySlug, listCategories } from "@/lib/queries";
 import { FoodThumb } from "@/components/FoodCard";
 import { RestaurantFinder } from "@/components/RestaurantFinder";
+import { SaveButton } from "@/components/account/SaveButton";
+import { getCurrentUser } from "@/lib/user-session";
+import { isFavorite } from "@/lib/favorites";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function FoodDetailPage({ params }: Props) {
   const food = getFoodBySlug((await params).slug);
   if (!food) notFound();
+  const user = await getCurrentUser();
 
   return (
     <div className="stack">
@@ -28,7 +32,16 @@ export default async function FoodDetailPage({ params }: Props) {
       <section className="detail-head">
         <FoodThumb food={food} large />
         <div style={{ flex: 1, minWidth: 240 }}>
-          <h1>{food.name}</h1>
+          <div className="spread" style={{ alignItems: "flex-start" }}>
+            <h1>{food.name}</h1>
+            <SaveButton
+              type="food"
+              itemId={food.id}
+              name={food.name}
+              signedIn={!!user}
+              initialSaved={!!user && isFavorite(user.id, "food", food.id)}
+            />
+          </div>
           <p className="muted" style={{ marginBottom: "0.5rem" }}>
             <Link href={`/foods?category=${food.categorySlug}`}>
               {food.categoryEmoji} {food.categoryName}

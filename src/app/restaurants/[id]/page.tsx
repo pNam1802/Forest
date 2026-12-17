@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getRestaurant, PLACE_TYPES } from "@/lib/queries";
 import { RestaurantMap } from "@/components/RestaurantMap";
+import { SaveButton } from "@/components/account/SaveButton";
+import { getCurrentUser } from "@/lib/user-session";
+import { isFavorite } from "@/lib/favorites";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +28,7 @@ const STATUS_NOTE: Record<string, string> = {
 export default async function RestaurantDetailPage({ params }: Props) {
   const r = load((await params).id);
   if (!r) notFound();
+  const user = await getCurrentUser();
 
   const hasCoords = r.lat != null && r.lng != null;
   const osmUrl = `https://www.openstreetmap.org/${r.provider_type}/${r.provider_id}`;
@@ -39,7 +43,16 @@ export default async function RestaurantDetailPage({ params }: Props) {
       </nav>
 
       <div>
-        <h1>{r.name}</h1>
+        <div className="spread" style={{ alignItems: "flex-start" }}>
+          <h1>{r.name}</h1>
+          <SaveButton
+            type="restaurant"
+            itemId={r.id}
+            name={r.name}
+            signedIn={!!user}
+            initialSaved={!!user && isFavorite(user.id, "restaurant", r.id)}
+          />
+        </div>
         <div className="row muted">
           {r.amenity && PLACE_TYPES[r.amenity] && <span className="badge badge-neutral">{PLACE_TYPES[r.amenity]}</span>}
           {r.cuisine && <span className="small">Cuisine: {r.cuisine.replace(/_/g, " ").replace(/;/g, ", ")}</span>}
