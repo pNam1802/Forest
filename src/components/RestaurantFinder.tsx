@@ -11,7 +11,15 @@ import { distanceKm, formatDistance } from "@/lib/geo";
 import type { Category, RestaurantResult } from "@/lib/queries";
 import { Map } from "./Map";
 import type { MapMarker } from "./MapView";
-import { geoStatusMessage, PRESET_PLACES, useLocation } from "./useLocation";
+import { movedEnough } from "@/lib/area";
+import { geoStatusMessage, mapLocation, PRESET_PLACES, useLocation, type LocationSource } from "./useLocation";
+
+const SOURCE_LABEL: Record<LocationSource, string> = {
+  gps: "Your location",
+  manual: "Chosen place",
+  map: "Chosen on the map",
+  default: "Default area",
+};
 
 const PLACE_TYPES: Record<string, string> = {
   restaurant: "Restaurant",
@@ -41,7 +49,9 @@ const NETWORK_ERROR = "Could not reach Food Nearby. Check your internet connecti
 
 export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = true, initialCategory }: Props) {
   const router = useRouter();
-  const { location, status, setLocation, requestGps, reset } = useLocation();
+  const { location, lastGps, status, setLocation, requestGps, returnToMyLocation, reset } = useLocation();
+  // Where the user has moved the map to, if it is not where we searched.
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState<number>(config.search.defaultRadiusKm);
   const [sort, setSort] = useState<"relevance" | "distance">("relevance");
   const [type, setType] = useState("");
@@ -103,6 +113,11 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
   );
 
   const outsideCoverage = distanceKm(location, config.launchArea.center) > config.launchArea.coverageRadiusKm;
+  const showSearchArea = !!mapCenter && movedEnough(location, mapCenter, radiusKm);
+  const searchArea = (p: { lat: number; lng: number }) => {
+    setMapCenter(null);
+    setLocation(mapLocation(p));
+  };
   const geoMsg = geoStatusMessage(status);
   const nextRadius = config.search.radiusOptionsKm.find((r) => r > radiusKm);
   const activeCategory = categories.find((c) => c.slug === category);
@@ -121,14 +136,30 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
     <div>
       <div className="finder-controls card">
         <div className="location-box">
-          <div>
-            <div className="small muted">Searching around</div>
-            <strong>📍 {location.label}</strong>
+          <div aria-live="polite">
+            <div className="small muted">Searching within {formatRadius(radiusKm)} of</div>
+            <div className="row" style={{ gap: "0.4rem" }}>
+              <strong>
+                <span aria-hidden>{location.source === "map" ? "🗺️" : "📍"}</span> {location.label}
+              </strong>
+              <span className="badge badge-neutral">{SOURCE_LABEL[location.source]}</span>
+            </div>
           </div>
           <div className="row">
-            <button type="button" className="btn btn-sm" onClick={requestGps} disabled={status === "requesting"}>
-              {status === "requesting" ? "Locating…" : "Use my location"}
-            </button>
+            {location.source === "gps" ? (
+              <button type="button" className="btn btn-sm" onClick={requestGps} disabled={status === "requesting"}>
+                {status === "requesting" ? "Locating…" : "Update my location"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={returnToMyLocation}
+                disabled={status === "requesting"}
+              >
+                {status === "requesting" ? "Locating…" : lastGps ? "Back to my location" : "Use my location"}
+              </button>
+            )}
             <label htmlFor="preset" className="sr-only">
               Choose a place
             </label>
@@ -156,8 +187,8 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
           </div>
         </div>
         <p className="hint" style={{ margin: 0 }}>
-          We only use your location to find nearby places, and only after you press “Use my location”. You can also
-          click anywhere on the map to search there.
+          We only use your location to find nearby places, and only after you press “Use my location”. To search
+          somewhere else, choose a place, click the map, or move the map and press “Search this area”.
         </p>
         {geoMsg && (
           <div className="notice notice-warn" role="status">
@@ -352,12 +383,17 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
               setSelectedId(id);
               document.getElementById(`result-${id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
             }}
-            onMapClick={(p) =>
-              setLocation({ lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), label: "Selected point on map", source: "manual" })
-            }
+            onMapClick={searchArea}
+            onUserMove={setMapCenter}
             radiusKm={radiusKm}
-            ariaLabel="Map of places"
-          />
+            ariaLabel="Map of places. Drag or use the arrow keys to move it, then search this area."
+          >
+            {showSearchArea && (
+              <button type="button" className="btn btn-primary btn-sm map-search-area" onClick={() => searchArea(mapCenter!)}>
+                🔍 Search this area
+              </button>
+            )}
+          </Map>
         </div>
       </div>
     </div>
