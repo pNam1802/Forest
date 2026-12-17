@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getFoodBySlug, listCategories } from "@/lib/queries";
-import { FoodThumb } from "@/components/FoodCard";
+import { FoodThumb, PhotoCredit } from "@/components/FoodCard";
 import { RestaurantFinder } from "@/components/RestaurantFinder";
 import { specialtiesForFood } from "@/lib/specialties";
 import { claimLabel } from "@/lib/specialty";
@@ -29,7 +29,12 @@ export default async function FoodDetailPage({ params }: Props) {
       </nav>
 
       <section className="detail-head">
-        <FoodThumb food={food} large />
+        <figure className="food-figure">
+          <FoodThumb food={food} large />
+          <figcaption>
+            <PhotoCredit food={food} />
+          </figcaption>
+        </figure>
         <div style={{ flex: 1, minWidth: 240 }}>
           <h1>{food.name}</h1>
           <p className="muted" style={{ marginBottom: "0.5rem" }}>

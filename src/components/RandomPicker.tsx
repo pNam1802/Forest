@@ -7,7 +7,7 @@ import { useState } from "react";
 import { config } from "@/lib/config";
 import { pushRecent } from "@/lib/random";
 import type { Category, Food } from "@/lib/queries";
-import { FoodThumb } from "./FoodCard";
+import { FoodThumb, PhotoCredit } from "./FoodCard";
 
 type State =
   | { kind: "idle" }
@@ -91,6 +91,7 @@ export function RandomPicker({ categories }: { categories: Category[] }) {
         {state.kind === "ok" && (
           <div className="card picker-result pop" key={state.n}>
             <FoodThumb food={state.food} large />
+            <PhotoCredit food={state.food} />
             <div className="small muted">How about…</div>
             <h2 style={{ fontSize: "1.8rem" }}>{state.food.name}</h2>
             <p className="muted small">{state.food.categoryName}</p>

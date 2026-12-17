@@ -41,7 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
                 OpenStreetMap contributors
               </a>{" "}
-              (ODbL)
+              (ODbL) · <Link href="/credits">Photo credits</Link>
             </span>
           </div>
         </footer>

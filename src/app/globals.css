@@ -104,7 +104,12 @@ label { font-weight: 600; font-size: 0.9rem; display: block; margin-bottom: 0.3r
   width: 56px; height: 56px; flex: none; border-radius: 12px; background: var(--brand-soft);
   display: flex; align-items: center; justify-content: center; font-size: 1.8rem;
 }
-.food-thumb-lg { width: 96px; height: 96px; font-size: 3rem; border-radius: 18px; }
+.food-thumb-lg { width: 160px; height: 160px; font-size: 3.5rem; border-radius: 18px; }
+.food-photo { object-fit: cover; display: block; }
+.food-figure { margin: 0; max-width: 160px; }
+.photo-credit { font-size: 0.72rem; color: var(--muted); margin: 0.35rem 0 0; line-height: 1.35; overflow-wrap: anywhere; }
+.photo-credit a { color: inherit; text-decoration: underline; }
+@media (max-width: 480px) { .food-thumb-lg { width: 120px; height: 120px; } .food-figure { max-width: 120px; } }
 
 .hero { background: linear-gradient(135deg, #fff1e6 0%, #fde7d3 100%); border: 1px solid #f7d4b8; border-radius: 20px; padding: 2rem 1.5rem; margin-bottom: 2rem; }
 .hero p { font-size: 1.05rem; color: #5b4a3a; max-width: 620px; }
@@ -168,6 +173,9 @@ label { font-weight: 600; font-size: 0.9rem; display: block; margin-bottom: 0.3r
   .nav a { padding: 0.4rem 0.55rem; font-size: 0.88rem; }
 }
 
+.credits-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.credits-item { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.75rem; }
+
 /* Detail pages */
 .detail-head { display: flex; gap: 1.25rem; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; font-size: 0.95rem; }
@@ -180,7 +188,8 @@ label { font-weight: 600; font-size: 0.9rem; display: block; margin-bottom: 0.3r
 /* Random picker */
 .picker { max-width: 640px; margin: 0 auto; text-align: center; }
 .picker-result { padding: 2rem 1.5rem; }
-.picker-result .food-thumb { margin: 0 auto 1rem; }
+.picker-result .food-thumb { margin: 0 auto 0.25rem; }
+.picker-result .photo-credit { margin-bottom: 1rem; }
 .picker-actions { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin-top: 1.25rem; }
 .pop { animation: pop 0.3s ease-out; }
 @keyframes pop { from { transform: scale(0.96); opacity: 0.4; } to { transform: scale(1); opacity: 1; } }
