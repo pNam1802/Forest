@@ -55,6 +55,7 @@ export default function MapView({
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const markerRefs = useRef(new Map<number, L.CircleMarker>());
+  const pendingCenter = useRef<L.LatLngExpression | null>(null);
   const clickRef = useRef(onMapClick);
   const selectRef = useRef(onSelect);
   clickRef.current = onMapClick;
@@ -71,7 +72,20 @@ export default function MapView({
     m.on("click", (e: L.LeafletMouseEvent) => clickRef.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     layer.current = L.layerGroup().addTo(m);
     map.current = m;
+    // The map can be created while hidden (mobile "List" view) or resized later.
+    // Leaflet must be told its real size, or it draws no tiles.
+    const ro = new ResizeObserver(() => {
+      if (!el.current || el.current.offsetWidth === 0) return;
+      m.invalidateSize();
+      // Keep the search centre in view after the map first becomes visible.
+      if (pendingCenter.current) {
+        m.setView(pendingCenter.current, m.getZoom());
+        pendingCenter.current = null;
+      }
+    });
+    ro.observe(el.current);
     return () => {
+      ro.disconnect();
       m.remove();
       map.current = null;
     };
@@ -80,7 +94,13 @@ export default function MapView({
 
   // Recenter when the search center changes.
   useEffect(() => {
-    map.current?.setView([center.lat, center.lng], map.current.getZoom());
+    const m = map.current;
+    if (!m) return;
+    if (el.current && el.current.offsetWidth === 0) {
+      pendingCenter.current = [center.lat, center.lng];
+      return;
+    }
+    m.setView([center.lat, center.lng], m.getZoom());
   }, [center.lat, center.lng]);
 
   // Draw markers.
@@ -132,11 +152,16 @@ export default function MapView({
   useEffect(() => {
     for (const [id, cm] of markerRefs.current) {
       const sel = id === selectedId;
+      const hidden = !el.current || el.current.offsetWidth === 0;
       cm.setStyle({ radius: sel ? 11 : 7, weight: sel ? 3 : 2 } as L.CircleMarkerOptions);
       if (sel) {
         cm.bringToFront();
-        cm.openPopup();
-        map.current?.panTo(cm.getLatLng());
+        if (hidden) {
+          pendingCenter.current = cm.getLatLng();
+        } else {
+          cm.openPopup();
+          map.current?.panTo(cm.getLatLng());
+        }
       }
     }
   }, [selectedId, markers]);
