@@ -2,11 +2,11 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
-import { config } from "@/lib/config";
+import { coverageLabel } from "@/lib/service-areas";
 
 export const metadata: Metadata = {
   title: { default: "Food Nearby", template: "%s · Food Nearby" },
-  description: `Decide what to eat and find nearby places to eat it in ${config.launchArea.name}.`,
+  description: `Decide what to eat and find nearby places to eat it in ${coverageLabel()}.`,
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#c2410c" };
@@ -34,7 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <footer className="site-footer">
           <div className="container spread">
             <span>
-              Food Nearby MVP · Coverage: {config.launchArea.name}
+              Food Nearby MVP · Coverage: {coverageLabel()}
             </span>
             <span>
               Place data ©{" "}

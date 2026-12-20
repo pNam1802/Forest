@@ -1,6 +1,8 @@
 // SQLite database using Node's built-in node:sqlite (no native package to compile).
 // The schema is created on first use. An empty database is seeded with the food
-// catalog and the OpenStreetMap snapshot in data/osm-hoan-kiem.json.
+// catalog. On every start, each area's OpenStreetMap snapshot (config.areas) that
+// has not been imported yet is added, so a new area reaches a database that is
+// already in use without a reset.
 
 import "server-only";
 import { DatabaseSync } from "node:sqlite";
@@ -9,10 +11,10 @@ import { join } from "node:path";
 import { CATEGORIES, FOODS } from "@/data/catalog";
 import { normalizeSearch, slugify } from "./text";
 import { inferFoodNames, parseOsmElement, type OsmElement } from "./osm";
+import { config } from "./config";
 
 const DATA_DIR = join(process.cwd(), "data");
 const DB_PATH = process.env.DATABASE_PATH ?? join(DATA_DIR, "foodnearby.db");
-const OSM_SNAPSHOT = join(DATA_DIR, "osm-hoan-kiem.json");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS categories (
@@ -111,6 +113,15 @@ CREATE TABLE IF NOT EXISTS specialty_foods (
   PRIMARY KEY (specialty_id, food_id)
 );
 CREATE INDEX IF NOT EXISTS idx_sf_food ON specialty_foods(food_id);
+
+-- Which OpenStreetMap snapshots have been imported, so each one is added once.
+CREATE TABLE IF NOT EXISTS osm_imports (
+  snapshot TEXT PRIMARY KEY,
+  fetched_at TEXT,
+  places_added INTEGER NOT NULL,
+  links_added INTEGER NOT NULL,
+  imported_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 `;
 
 const globalForDb = globalThis as unknown as { __foodNearbyDb?: DatabaseSync };
@@ -123,6 +134,7 @@ export function getDb(): DatabaseSync {
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
   seedIfEmpty(db);
+  importNewSnapshots(db);
   globalForDb.__foodNearbyDb = db;
   return db;
 }
@@ -148,13 +160,10 @@ function returnPlainObjects(db: DatabaseSync) {
 
 function seedIfEmpty(db: DatabaseSync) {
   const hasFoods = (db.prepare("SELECT COUNT(*) AS n FROM foods").get() as { n: number }).n > 0;
-  const hasRestaurants = (db.prepare("SELECT COUNT(*) AS n FROM restaurants").get() as { n: number }).n > 0;
-  if (hasFoods && hasRestaurants) return;
-
+  if (hasFoods) return;
   db.exec("BEGIN IMMEDIATE");
   try {
-    if (!hasFoods) seedCatalog(db);
-    if (!hasRestaurants) importOsmSnapshot(db);
+    seedCatalog(db);
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
@@ -177,18 +186,50 @@ function seedCatalog(db: DatabaseSync) {
   }
 }
 
-function importOsmSnapshot(db: DatabaseSync) {
-  if (!existsSync(OSM_SNAPSHOT)) {
-    console.warn(`[db] No OSM snapshot at ${OSM_SNAPSHOT}. Run "npm run fetch:osm" to import restaurants.`);
-    return;
-  }
-  const snapshot = JSON.parse(readFileSync(OSM_SNAPSHOT, "utf8")) as { elements: OsmElement[] };
+type Snapshot = { fetched_at?: string; elements: OsmElement[] };
 
+/**
+ * Imports every area snapshot that is not recorded in osm_imports yet, or
+ * whose fetched_at changed. Places already in the database are left as they
+ * are, and links are inferred only for places added now, so links an
+ * administrator deleted or rejected are never brought back.
+ */
+function importNewSnapshots(db: DatabaseSync) {
+  const done = db.prepare("SELECT fetched_at AS fetchedAt FROM osm_imports WHERE snapshot = ?");
+  for (const area of config.areas) {
+    const path = join(DATA_DIR, area.osm.snapshot);
+    if (!existsSync(path)) {
+      console.warn(`[db] No OSM snapshot for ${area.name} at ${path}. Run "npm run fetch:osm -- ${area.id}".`);
+      continue;
+    }
+    const snapshot = JSON.parse(readFileSync(path, "utf8")) as Snapshot;
+    const fetchedAt = snapshot.fetched_at ?? null;
+    const prev = done.get(area.osm.snapshot) as { fetchedAt: string | null } | undefined;
+    if (prev && prev.fetchedAt === fetchedAt) continue;
+
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const { places, links } = importSnapshot(db, snapshot);
+      db.prepare(
+        `INSERT INTO osm_imports (snapshot, fetched_at, places_added, links_added) VALUES (?, ?, ?, ?)
+         ON CONFLICT(snapshot) DO UPDATE SET fetched_at = excluded.fetched_at, places_added = excluded.places_added,
+           links_added = excluded.links_added, imported_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      ).run(area.osm.snapshot, fetchedAt, places, links);
+      db.exec("COMMIT");
+      console.log(`[db] ${area.name}: added ${places} OSM places and ${links} unverified restaurant-food links.`);
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+}
+
+/** Adds the snapshot's places that are not in the database yet. */
+function importSnapshot(db: DatabaseSync, snapshot: Snapshot): { places: number; links: number } {
   const insRest = db.prepare(`
     INSERT OR IGNORE INTO restaurants
       (provider, provider_type, provider_id, name, name_search, address, lat, lng, amenity, cuisine, opening_hours, phone, website, status)
     VALUES ('osm', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const findRest = db.prepare("SELECT id FROM restaurants WHERE provider = 'osm' AND provider_type = ? AND provider_id = ?");
   const foodIdByName = new Map(
     (db.prepare("SELECT id, name FROM foods").all() as { id: number; name: string }[]).map((f) => [f.name, f.id]),
   );
@@ -201,16 +242,16 @@ function importOsmSnapshot(db: DatabaseSync) {
   for (const el of snapshot.elements) {
     const r = parseOsmElement(el);
     if (!r) continue;
-    insRest.run(
+    const res = insRest.run(
       r.osmType, String(r.osmId), r.name, normalizeSearch(r.name), r.address, r.lat, r.lng,
       r.amenity, r.cuisine, r.openingHours, r.phone, r.website, r.status,
     );
-    const row = findRest.get(r.osmType, String(r.osmId)) as { id: number };
+    if (!res.changes) continue; // already in the database: keep the admin's data as it is
     places++;
     for (const foodName of inferFoodNames(r, FOODS)) {
       const foodId = foodIdByName.get(foodName);
-      if (foodId && insLink.run(row.id, foodId).changes) links++;
+      if (foodId && insLink.run(Number(res.lastInsertRowid), foodId).changes) links++;
     }
   }
-  console.log(`[db] Imported ${places} OSM places and inferred ${links} unverified restaurant-food links.`);
+  return { places, links };
 }

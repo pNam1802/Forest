@@ -7,11 +7,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { config } from "@/lib/config";
-import { distanceKm, formatDistance } from "@/lib/geo";
+import { formatDistance } from "@/lib/geo";
+import { AREAS, areaAt, coverageLabel } from "@/lib/service-areas";
 import type { Category, RestaurantResult } from "@/lib/queries";
 import { Map } from "./Map";
 import type { MapMarker } from "./MapView";
-import { geoStatusMessage, PRESET_PLACES, useLocation } from "./useLocation";
+import { areaLocation, geoStatusMessage, PRESET_GROUPS, PRESET_PLACES, useLocation } from "./useLocation";
 
 const PLACE_TYPES: Record<string, string> = {
   restaurant: "Restaurant",
@@ -93,7 +94,7 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
     [results],
   );
 
-  const outsideCoverage = distanceKm(location, config.launchArea.center) > config.launchArea.coverageRadiusKm;
+  const outsideCoverage = !areaAt(location, AREAS);
   const geoMsg = geoStatusMessage(status);
   const nextRadius = config.search.radiusOptionsKm.find((r) => r > radiusKm);
   const activeCategory = categories.find((c) => c.slug === category);
@@ -133,10 +134,14 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
               style={{ width: "auto" }}
             >
               <option value="">Choose a place…</option>
-              {PRESET_PLACES.map((p, i) => (
-                <option key={p.label} value={i}>
-                  {p.label}
-                </option>
+              {PRESET_GROUPS.map((g) => (
+                <optgroup key={g.area} label={g.area}>
+                  {g.places.map((p) => (
+                    <option key={p.label} value={PRESET_PLACES.indexOf(p)}>
+                      {p.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
             {location.source !== "default" && (
@@ -157,11 +162,17 @@ export function RestaurantFinder({ categories, foodSlug, foodName, lockFood = tr
         )}
         {outsideCoverage && (
           <div className="notice notice-info" role="status">
-            Food Nearby currently covers <strong>{config.launchArea.name}</strong> only. Results outside this area
-            will be limited.{" "}
-            <button type="button" className="link-btn" onClick={reset}>
-              Search Hoàn Kiếm instead
-            </button>
+            Food Nearby currently covers <strong>{coverageLabel(AREAS)}</strong> only. Results outside these areas
+            will be limited. Search instead in{" "}
+            {AREAS.map((a, i) => (
+              <span key={a.id}>
+                {i > 0 && " or "}
+                <button type="button" className="link-btn" onClick={() => setLocation(areaLocation(a))}>
+                  {a.name}
+                </button>
+              </span>
+            ))}
+            .
           </div>
         )}
 

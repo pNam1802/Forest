@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { listCategories } from "@/lib/queries";
-import { config } from "@/lib/config";
+import { coverageLabel } from "@/lib/service-areas";
 import { FoodSearchForm } from "@/components/FoodSearchForm";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export default function HomePage() {
       <section className="hero">
         <h1>What should I eat?</h1>
         <p>
-          Pick a dish, then find places nearby that serve it. Now covering {config.launchArea.name}.
+          Pick a dish, then find places nearby that serve it. Now covering {coverageLabel()}.
         </p>
         <div style={{ maxWidth: 560 }}>
           <FoodSearchForm />
