@@ -635,9 +635,10 @@ Automatically generated or inferred associations (for example, from a restaurant
 
 ### BR-063: Launch Area Readiness
 
-- The MVP launches in one defined area, such as a single city district.
+- The MVP launches in a small number of defined areas. Each area is listed in `config.areas` with its coverage (a radius around a center, or a bounding box) and its own OpenStreetMap snapshot.
 - Before public launch, the launch area must be seeded with verified restaurant-food relationships for the most common foods in the catalog.
-- Users who search outside the launch area must see a clear message that coverage is limited, not an empty result with no explanation.
+- Users who search outside every covered area must see a clear message that coverage is limited, which names the covered areas, not an empty result with no explanation.
+- Adding an area must not change data already in use: places that are already in the database keep their admin-entered data, and links are inferred only for newly added places.
 
 ---
 
@@ -715,8 +716,9 @@ The following values are proposed defaults and should remain configurable:
 | Price freshness period | 90 days |
 | Default currency | VND |
 | Launch area | Hoàn Kiếm, Hà Nội (decided 2026-12-17) |
+| Additional area | Hồ Chí Minh City, whole administrative boundary (OSM relation 1973756, includes the areas merged in July 2025) (added 2026-12-20) |
 | Place provider | OpenStreetMap, ODbL (decided 2026-12-17; see BR-061) |
-| Coverage notice distance | 2.5 km from Hoàn Kiếm Lake (BR-063) |
+| Coverage notice distance | 2.5 km from Hoàn Kiếm Lake; for Hồ Chí Minh City, the bounding box of its boundary (BR-063) |
 | Random picker repeat avoidance | Last 8 picks (BR-033) |
 
 All values live in `src/lib/config.ts`.
@@ -762,6 +764,7 @@ When reporting implementation work, mention the business rule IDs that were impl
 | 1.0 | Initial draft. |
 | 1.1 | BR-008: diacritic-insensitive search required. BR-010: storage depends on provider terms. BR-017: expiry sets status to Expired. BR-021: food budget matching defined. BR-026: missing-factor handling defined. BR-046: guest reports and rate limiting. Added BR-061 (provider selection), BR-062 (restaurant-food data sourcing), BR-063 (launch area readiness). Added default values for verification expiry, price freshness, currency, launch area, and provider. |
 | 1.2 | Recorded decisions: OpenStreetMap provider, Hoàn Kiếm launch area. Added coverage notice distance and random repeat-avoidance defaults. |
+| 1.3 | BR-063: more than one covered area; added Hồ Chí Minh City. Coverage notice names all areas. Adding an area keeps existing data. |
 
 ---
 

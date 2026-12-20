@@ -1,6 +1,6 @@
 # Food Nearby
 
-Decide what to eat, then find nearby places that serve it. The MVP covers **Hoàn Kiếm, Hà Nội**.
+Decide what to eat, then find nearby places that serve it. The MVP covers **Hoàn Kiếm, Hà Nội** and **Hồ Chí Minh City**.
 
 - Product requirements: [`docs/PRD.md`](docs/PRD.md)
 - Business rules (source of truth for logic): [`docs/BUSINESS_RULES.md`](docs/BUSINESS_RULES.md)
@@ -17,11 +17,11 @@ Decide what to eat, then find nearby places that serve it. The MVP covers **Hoà
 | Random dish picker with category filter and repeat avoidance | US-008, US-009, BR-031 to BR-035 |
 | Admin: verify, reject and price restaurant-dish links; add and deactivate foods | US-024 (minimal), US-025, BR-015 to BR-018 |
 | Admin verification queue: filter by dish and status, launch foods missing verified restaurants first, "Save and next" through the list | US-025, BR-015 to BR-017 |
-| Coverage notice outside Hoàn Kiếm | BR-063 |
+| Coverage notice outside the covered areas, with a quick switch to each area | BR-063 |
 | Admin coverage page at `/admin/coverage`: verified, unverified and needs-recheck restaurants and verified prices per food, against the launch target | BR-063 |
 | Local specialties at `/specialties`, each with its source, area and related foods; admin at `/admin/specialties`. Only verified ones are public. | US-019, BR-047, BR-048 |
 
-**Data:** restaurants come from an OpenStreetMap snapshot in `data/osm-hoan-kiem.json` (© OpenStreetMap contributors, ODbL). Dish links guessed from place names and tags are stored as **unverified** and shown as "May serve this dish. Availability not confirmed." Only an admin can mark a link verified, and only with an evidence source.
+**Data:** restaurants come from one OpenStreetMap snapshot per area: `data/osm-hoan-kiem.json` and `data/osm-hcmc.json` (© OpenStreetMap contributors, ODbL). Areas are defined in `config.areas` (`src/lib/config.ts`). On every start the app imports any snapshot it has not imported yet (table `osm_imports`), so a new area reaches a database already in use without a reset. Places already in the database are not changed, and links are inferred only for new places. Dish links guessed from place names and tags are stored as **unverified** and shown as "May serve this dish. Availability not confirmed." Only an admin can mark a link verified, and only with an evidence source.
 
 Not in the MVP: budget filtering (needs verified prices first), user accounts, favorites, reviews, reports. See PRD section 14.
 
@@ -43,7 +43,7 @@ On first start, the app creates `data/foodnearby.db` and fills it with the food 
 | `npm run build` then `npm start` | Production build and server |
 | `npm test` | Unit tests (Node's built-in test runner) |
 | `npm run typecheck` | TypeScript check |
-| `npm run fetch:osm` | Re-download the OpenStreetMap snapshot for Hoàn Kiếm |
+| `npm run fetch:osm -- <area>` | Re-download the OpenStreetMap snapshot for an area (`hoan-kiem` or `hcmc`). The next start imports the new places. |
 | `npm run db:reset` | Delete the local database so it is rebuilt on next start. **Deletes admin-entered data.** |
 
 ## Project layout

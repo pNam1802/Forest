@@ -64,6 +64,7 @@ The core feature depends on data that no map provider supplies. See BUSINESS_RUL
 | Restaurant-food relationships | Inferred as **unverified** from OSM names and tags at import; verified by administrators | Implemented |
 | Dish prices | Entered by administrators per restaurant-food relationship | Implemented |
 | Launch area | **Hoàn Kiếm district, Hà Nội** | **Decided** (2026-12-17) |
+| Additional area | **Hồ Chí Minh City** (whole city) | **Decided** (2026-12-20) |
 
 **Tech stack (MVP):** Next.js (App Router) and SQLite through Node's built-in `node:sqlite`. Distances use the haversine formula in shared code, since SQLite has no PostGIS (BR-003). The data layer is kept small so it can move to PostgreSQL/PostGIS later.
 
@@ -574,6 +575,7 @@ Do not start implementation until the decisions marked **Decision needed** in se
 | 1.0 | Initial draft. |
 | 1.1 | Renamed to PRD.md. Added goals, target users, success metrics, non-goals, and data sourcing (1.1–1.5). Added diacritic-insensitive search to US-002. Defined food budget matching in US-010 and moved it to Should Have. Added report rate limiting to US-018. Aligned US-025 verification statuses with BR-015 and added price fields. Reordered the MVP and moved minimal food admin and admin sign-in into it. |
 | 1.2 | Recorded decisions in 1.5: OpenStreetMap as place provider, Hoàn Kiếm (Hà Nội) as launch area, Next.js + SQLite stack. |
+| 1.3 | Added Hồ Chí Minh City as a second covered area (1.5). |
 
 ---
 

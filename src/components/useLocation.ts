@@ -7,23 +7,29 @@
 //   the server except as a search parameter.
 
 import { useCallback, useEffect, useState } from "react";
-import { config } from "@/lib/config";
+import { AREAS, DEFAULT_AREA } from "@/lib/service-areas";
 
 export type LocationSource = "gps" | "manual" | "default";
 export type GeoStatus = "idle" | "requesting" | "denied" | "unavailable" | "timeout" | "unsupported";
 export type UserLocation = { lat: number; lng: number; label: string; source: LocationSource };
 
-export const PRESET_PLACES: UserLocation[] = [
-  { lat: 21.0287, lng: 105.8524, label: "Hoàn Kiếm Lake", source: "manual" },
-  { lat: 21.0352, lng: 105.8521, label: "Old Quarter (Tạ Hiện)", source: "manual" },
-  { lat: 21.0385, lng: 105.8495, label: "Đồng Xuân Market", source: "manual" },
-  { lat: 21.0287, lng: 105.8489, label: "St. Joseph's Cathedral", source: "manual" },
-  { lat: 21.0242, lng: 105.8577, label: "Hà Nội Opera House", source: "manual" },
-];
+/** Landmarks users can pick, grouped by area (config.areas). */
+export const PRESET_GROUPS: { area: string; places: UserLocation[] }[] = AREAS.map((a) => ({
+  area: a.city,
+  places: a.landmarks.map((l) => ({ lat: l.lat, lng: l.lng, label: `${l.label}, ${a.city}`, source: "manual" as const })),
+}));
+
+export const PRESET_PLACES: UserLocation[] = PRESET_GROUPS.flatMap((g) => g.places);
+
+/** The center of an area, as a location to search from. */
+export function areaLocation(area: (typeof AREAS)[number]): UserLocation {
+  const first = area.landmarks[0];
+  return { ...area.center, label: first ? `${first.label}, ${area.city}` : area.name, source: "manual" };
+}
 
 const DEFAULT_LOCATION: UserLocation = {
-  ...config.launchArea.center,
-  label: "Hoàn Kiếm Lake (default)",
+  ...DEFAULT_AREA.center,
+  label: `${DEFAULT_AREA.landmarks[0]?.label ?? DEFAULT_AREA.name} (default)`,
   source: "default",
 };
 
